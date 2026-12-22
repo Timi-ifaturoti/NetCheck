@@ -15,6 +15,10 @@ window.title ("NetCheck - Network Troubleshooting ToolKit")
 
 window.geometry("900x600")
 
+# sets the background color of the window
+
+window.configure(bg = "#07182B")
+
 
 # Creating my heading 
 
