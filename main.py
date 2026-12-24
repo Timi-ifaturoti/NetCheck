@@ -1,9 +1,16 @@
 
+
 import tkinter as tk
 import customtkinter as ctk
 from tkinter import messagebox
 from PIL import Image
 import os
+import socket
+import subprocess
+from datetime import datetime
+
+from ip_config import get_ip_configuration
+
 
 # =====================================
 # 1. APPLICATION SETTINGS
@@ -31,7 +38,103 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 # =====================================
-# 2. LOAD ICONS
+# 2. NETWORK FUNCTIONS
+# =====================================
+
+def run_ping(host):
+    host = host.strip()
+
+    if not host:
+        return "Please enter a hostname or IP address."
+
+    try:
+        result = subprocess.run(
+            ["ping", "-n", "4", host],
+            capture_output=True,
+            text=True,
+            timeout=15
+        )
+
+        return result.stdout or result.stderr or "No ping output received."
+
+    except subprocess.TimeoutExpired:
+        return "Ping timed out. The destination may not be responding."
+
+    except Exception as error:
+        return f"Ping error: {error}"
+
+
+def run_dns_lookup(domain):
+    domain = domain.strip()
+
+    if not domain:
+        return "Please enter a domain name."
+
+    try:
+        results = socket.getaddrinfo(domain, None)
+
+        addresses = []
+
+        for result in results:
+            address = result[4][0]
+
+            if address not in addresses:
+                addresses.append(address)
+
+        if not addresses:
+            return "No IP addresses were found."
+
+        return (
+            f"DNS Lookup Results for {domain}\n\n"
+            + "\n".join(addresses)
+        )
+
+    except socket.gaierror:
+        return "DNS lookup failed. Check the domain name or your connection."
+
+    except Exception as error:
+        return f"DNS error: {error}"
+
+
+def get_network_connections():
+    try:
+        result = subprocess.run(
+            ["netstat", "-ano"],
+            capture_output=True,
+            text=True,
+            timeout=15
+        )
+
+        return result.stdout or result.stderr or "No connection information found."
+
+    except Exception as error:
+        return f"Could not retrieve connections: {error}"
+
+
+def get_ip_report():
+    try:
+        results = get_ip_configuration()
+
+        dns_servers = results.get("DNS Servers", [])
+
+        if isinstance(dns_servers, list):
+            dns_text = ", ".join(dns_servers) if dns_servers else "Not found"
+        else:
+            dns_text = str(dns_servers)
+
+        return (
+            f"IPv4 Address: {results.get('IPv4 Address', 'Not found')}\n"
+            f"Subnet Mask: {results.get('Subnet Mask', 'Not found')}\n"
+            f"Default Gateway: {results.get('Default Gateway', 'Not found')}\n"
+            f"DNS Servers: {dns_text}"
+        )
+
+    except Exception as error:
+        return f"IP configuration error: {error}"
+
+
+# =====================================
+# 3. LOAD ICONS
 # =====================================
 
 def load_icon(filename, size=(30, 30)):
@@ -59,16 +162,11 @@ about_icon = load_icon("about.png", (22, 22))
 
 
 # =====================================
-# 3. MAIN WINDOW LAYOUT
+# 4. MAIN WINDOW LAYOUT
 # =====================================
 
 window.grid_columnconfigure(1, weight=1)
 window.grid_rowconfigure(0, weight=1)
-
-
-# =====================================
-# 4. SIDEBAR
-# =====================================
 
 sidebar = ctk.CTkFrame(
     window,
@@ -98,7 +196,7 @@ subtitle.pack(pady=(0, 28))
 
 
 # =====================================
-# 5. MAIN CONTENT CONTAINER
+# 5. PAGE MANAGEMENT
 # =====================================
 
 content = ctk.CTkFrame(
@@ -111,8 +209,6 @@ content.grid(row=0, column=1, sticky="nsew")
 content.grid_rowconfigure(0, weight=1)
 content.grid_columnconfigure(0, weight=1)
 
-
-# Every page will be placed inside this container.
 pages = {}
 
 
@@ -135,21 +231,19 @@ def show_page(name):
 
 
 def page_heading(parent, title, description):
-    heading = ctk.CTkLabel(
+    ctk.CTkLabel(
         parent,
         text=title,
         font=("Arial", 28, "bold"),
         text_color=WHITE
-    )
-    heading.pack(anchor="w", padx=30, pady=(35, 5))
+    ).pack(anchor="w", padx=30, pady=(35, 5))
 
-    description_label = ctk.CTkLabel(
+    ctk.CTkLabel(
         parent,
         text=description,
         font=("Arial", 13),
         text_color=MUTED
-    )
-    description_label.pack(anchor="w", padx=30, pady=(0, 25))
+    ).pack(anchor="w", padx=30, pady=(0, 25))
 
 
 def information_panel(parent, title, description):
@@ -160,6 +254,7 @@ def information_panel(parent, title, description):
         border_color=BORDER,
         corner_radius=12
     )
+
     panel.pack(fill="x", padx=30, pady=10)
 
     ctk.CTkLabel(
@@ -181,8 +276,30 @@ def information_panel(parent, title, description):
     return panel
 
 
+def create_results_box(parent, height=180):
+    box = ctk.CTkTextbox(
+        parent,
+        height=height,
+        corner_radius=8,
+        fg_color="#061426",
+        text_color=WHITE,
+        font=("Consolas", 12),
+        wrap="word"
+    )
+
+    box.pack(fill="both", expand=True, padx=20, pady=(0, 18))
+    return box
+
+
+def update_results(box, text):
+    box.configure(state="normal")
+    box.delete("1.0", "end")
+    box.insert("1.0", text)
+    box.configure(state="disabled")
+
+
 # =====================================
-# 6. CREATE THE PAGES
+# 6. CREATE PAGES
 # =====================================
 
 home_page = create_page("Home")
@@ -202,8 +319,12 @@ home_page.grid_columnconfigure((0, 1, 2), weight=1)
 
 welcome = ctk.CTkFrame(home_page, fg_color="transparent")
 welcome.grid(
-    row=0, column=0, columnspan=3,
-    sticky="ew", padx=30, pady=(35, 20)
+    row=0,
+    column=0,
+    columnspan=3,
+    sticky="ew",
+    padx=30,
+    pady=(35, 20)
 )
 
 welcome.grid_columnconfigure(0, weight=1)
@@ -234,7 +355,8 @@ ctk.CTkLabel(
 ).grid(row=0, column=1, sticky="e")
 
 
-def create_card(parent, title, description, button_text, icon, destination, row, column):
+def create_card(parent, title, description, button_text,
+                icon, destination, row, column):
 
     card = ctk.CTkFrame(
         parent,
@@ -330,8 +452,12 @@ status = ctk.CTkFrame(
 )
 
 status.grid(
-    row=3, column=0, columnspan=3,
-    sticky="ew", padx=7, pady=18
+    row=3,
+    column=0,
+    columnspan=3,
+    sticky="ew",
+    padx=7,
+    pady=18
 )
 
 ctk.CTkLabel(
@@ -359,19 +485,35 @@ page_heading(
     "View your computer's network configuration."
 )
 
-information_panel(
+ip_panel = ctk.CTkFrame(
     ip_page,
-    "Network Information",
-    "Your IPv4 address, subnet mask, default gateway and DNS servers will appear here."
+    fg_color=CARD,
+    border_width=1,
+    border_color=BORDER,
+    corner_radius=12
 )
+ip_panel.pack(fill="x", padx=30, pady=10)
+
+ctk.CTkLabel(
+    ip_panel,
+    text="Network Information",
+    font=("Arial", 17, "bold"),
+    text_color=WHITE
+).pack(anchor="w", padx=20, pady=(18, 8))
+
+ip_results_box = create_results_box(ip_panel)
+
+
+def run_ip_check():
+    update_results(ip_results_box, get_ip_report())
+
 
 ctk.CTkButton(
     ip_page,
     text="Run IP Configuration Check",
-    command=lambda: messagebox.showinfo(
-        "IP Configuration",
-        "We will connect this to real network information next."
-    )
+    command=run_ip_check,
+    height=40,
+    width=220
 ).pack(anchor="w", padx=30, pady=15)
 
 
@@ -386,8 +528,10 @@ page_heading(
 )
 
 dns_panel = ctk.CTkFrame(
-    dns_page, fg_color=CARD,
-    corner_radius=12, border_width=1,
+    dns_page,
+    fg_color=CARD,
+    corner_radius=12,
+    border_width=1,
     border_color=BORDER
 )
 dns_panel.pack(fill="x", padx=30, pady=10)
@@ -406,20 +550,20 @@ dns_entry = ctk.CTkEntry(
 )
 dns_entry.pack(fill="x", padx=20, pady=(0, 15))
 
+dns_results_box = create_results_box(dns_panel, 140)
+
+
+def perform_dns_lookup():
+    domain = dns_entry.get()
+    result = run_dns_lookup(domain)
+    update_results(dns_results_box, result)
+
+
 ctk.CTkButton(
     dns_panel,
     text="Lookup Domain",
-    command=lambda: messagebox.showinfo(
-        "DNS Lookup",
-        "The DNS lookup function will be connected next."
-    )
+    command=perform_dns_lookup
 ).pack(anchor="w", padx=20, pady=(0, 20))
-
-information_panel(
-    dns_page,
-    "Results",
-    "The resolved IP address will be displayed here after a lookup."
-)
 
 
 # =====================================
@@ -433,8 +577,10 @@ page_heading(
 )
 
 ping_panel = ctk.CTkFrame(
-    ping_page, fg_color=CARD,
-    corner_radius=12, border_width=1,
+    ping_page,
+    fg_color=CARD,
+    corner_radius=12,
+    border_width=1,
     border_color=BORDER
 )
 ping_panel.pack(fill="x", padx=30, pady=10)
@@ -453,20 +599,20 @@ ping_entry = ctk.CTkEntry(
 )
 ping_entry.pack(fill="x", padx=20, pady=(0, 15))
 
+ping_results_box = create_results_box(ping_panel, 180)
+
+
+def perform_ping():
+    host = ping_entry.get()
+    result = run_ping(host)
+    update_results(ping_results_box, result)
+
+
 ctk.CTkButton(
     ping_panel,
     text="Run Ping Test",
-    command=lambda: messagebox.showinfo(
-        "Ping Test",
-        "The ping function will be connected next."
-    )
+    command=perform_ping
 ).pack(anchor="w", padx=20, pady=(0, 20))
-
-information_panel(
-    ping_page,
-    "Ping Results",
-    "Ping responses, response times and packet loss will appear here."
-)
 
 
 # =====================================
@@ -479,17 +625,43 @@ page_heading(
     "View active network connections and open ports."
 )
 
-information_panel(
+connections_panel = ctk.CTkFrame(
     connections_page,
-    "Active Connections",
-    "Your active TCP and UDP network connections will be displayed here."
+    fg_color=CARD,
+    border_width=1,
+    border_color=BORDER,
+    corner_radius=12
+)
+connections_panel.pack(
+    fill="both",
+    expand=True,
+    padx=30,
+    pady=10
 )
 
-information_panel(
-    connections_page,
-    "Port Information",
-    "We will use this section to inspect network ports and connection states."
+ctk.CTkLabel(
+    connections_panel,
+    text="Active Connections and Ports",
+    font=("Arial", 17, "bold"),
+    text_color=WHITE
+).pack(anchor="w", padx=20, pady=(18, 8))
+
+connections_results_box = create_results_box(
+    connections_panel,
+    350
 )
+
+
+def refresh_connections():
+    result = get_network_connections()
+    update_results(connections_results_box, result)
+
+
+ctk.CTkButton(
+    connections_page,
+    text="Refresh Network Connections",
+    command=refresh_connections
+).pack(anchor="w", padx=30, pady=15)
 
 
 # =====================================
@@ -502,19 +674,87 @@ page_heading(
     "Generate a summary of your network diagnostics."
 )
 
-information_panel(
+report_panel = ctk.CTkFrame(
     report_page,
-    "Diagnostic Report",
-    "Your IP configuration, DNS results, ping tests and connection information will be combined into a report."
+    fg_color=CARD,
+    border_width=1,
+    border_color=BORDER,
+    corner_radius=12
 )
+report_panel.pack(
+    fill="both",
+    expand=True,
+    padx=30,
+    pady=10
+)
+
+ctk.CTkLabel(
+    report_panel,
+    text="Diagnostic Report",
+    font=("Arial", 17, "bold"),
+    text_color=WHITE
+).pack(anchor="w", padx=20, pady=(18, 8))
+
+report_results_box = create_results_box(
+    report_panel,
+    300
+)
+
+
+def generate_network_report():
+
+    ip_information = get_ip_report()
+    connections = get_network_connections()
+
+    report = (
+        "NETCHECK NETWORK DIAGNOSTIC REPORT\n"
+        "====================================\n\n"
+        f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+        "IP CONFIGURATION\n"
+        "------------------------------------\n"
+        f"{ip_information}\n\n"
+        "NETWORK CONNECTIONS\n"
+        "------------------------------------\n"
+        f"{connections}\n"
+    )
+
+    update_results(report_results_box, report)
+
+    report_path = os.path.join(
+        BASE_DIR,
+        "reports"
+    )
+
+    os.makedirs(report_path, exist_ok=True)
+
+    filename = "NetCheck_Report_" + datetime.now().strftime(
+        "%Y%m%d_%H%M%S"
+    ) + ".txt"
+
+    full_path = os.path.join(report_path, filename)
+
+    try:
+        with open(full_path, "w", encoding="utf-8") as file:
+            file.write(report)
+
+        messagebox.showinfo(
+            "Report Generated",
+            f"Your network report was saved here:\n{full_path}"
+        )
+
+    except Exception as error:
+        messagebox.showerror(
+            "Report Error",
+            f"Could not save the report:\n{error}"
+        )
+
 
 ctk.CTkButton(
     report_page,
     text="Generate Network Report",
-    command=lambda: messagebox.showinfo(
-        "Network Report",
-        "The report generator will be implemented after the network tests."
-    )
+    command=generate_network_report,
+    height=40,
+    width=230
 ).pack(anchor="w", padx=30, pady=15)
 
 
@@ -537,18 +777,18 @@ information_panel(
 information_panel(
     about_page,
     "Technologies",
-    "Python | Tkinter | Networking | Windows"
+    "Python | CustomTkinter | Networking | Windows"
 )
 
 information_panel(
     about_page,
     "Project Goal",
-    "The goal of this project was to take my networking knowledge and create a practical troubleshooting application."
+    "The goal of this project was to take networking knowledge and create a practical troubleshooting application."
 )
 
 
 # =====================================
-# 14. SIDEBAR NAVIGATION BUTTONS
+# 14. SIDEBAR NAVIGATION
 # =====================================
 
 def sidebar_button(text, icon, destination):
@@ -581,7 +821,7 @@ sidebar_button("About", about_icon, "About")
 
 
 # =====================================
-# 15. OPEN HOME PAGE
+# 15. START APPLICATION
 # =====================================
 
 show_page("Home")
